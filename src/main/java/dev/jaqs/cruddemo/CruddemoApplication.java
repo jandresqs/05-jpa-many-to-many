@@ -18,21 +18,22 @@ public class CruddemoApplication {
 	@Bean
 	public CommandLineRunner commandLineRunner(AppDAO appDAO) {
 		return runner -> {
-			// createInstructor(appDAO);
-			// findInstructor(appDAO);
-			deleteInstructor(appDAO);
+			createInstructor(appDAO);
+			//findInstructor(appDAO);
+			//deleteInstructor(appDAO);
+			//findInstructorDetail(appDAO);
+			//deleteInstructorDetail(appDAO);
 		};
 	}
 
 	private void createInstructor(AppDAO appDAO) {
-		/*
 		Instructor instructor = new Instructor(
 				"Angel",
 				"Roa",
 				"angel@luv2code.com");
 
 		InstructorDetail instructorDetail = new InstructorDetail("http://angelroa.com/youtube", "Reading");
-		*/
+/*
 
 		Instructor instructor = new Instructor(
 				"John",
@@ -40,6 +41,7 @@ public class CruddemoApplication {
 				"johndoe@luv2code.com");
 
 		InstructorDetail instructorDetail = new InstructorDetail("http://johndoe.com/youtube", "Searching");
+*/
 
 		instructor.setInstructorDetail(instructorDetail); // Associate the independent objects
 
@@ -61,6 +63,19 @@ public class CruddemoApplication {
 		System.out.println("Deleting instructor with id: " + id);
 		appDAO.deleteInstructorById(id);
 		System.out.println("Done!");
+	}
+
+	private void findInstructorDetail(AppDAO appDAO) {
+		Long id= 1L;
+		System.out.println("Finding instructor detail with id: " + id);
+		InstructorDetail instructorDetail = appDAO.findInstructorDetailById(id);
+		System.out.println(instructorDetail);
+	}
+
+	private void deleteInstructorDetail(AppDAO appDAO) {
+		Long id= 3L;
+		System.out.println("Deleting instructor detail with id: " + id);
+		appDAO.deleteInstructorDetailById(id);
 	}
 
 }

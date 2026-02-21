@@ -15,6 +15,14 @@ public class InstructorDetail {
 
     private String hobby;
 
+    @OneToOne(mappedBy = "instructorDetail" // field name from owner class
+            , cascade = CascadeType.ALL)
+    // If I wanted to remove the instructorDetail but not the instructor
+    // cascade = {CascadeType.DETACH, CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REFRESH}
+    // Also would need to remove the associated object reference
+    // to break bi-directional link (On DaoImpl)
+    private Instructor instructor;
+
     public InstructorDetail() {}
 
     public InstructorDetail(String youtubeChannel, String hobby) {
@@ -44,6 +52,14 @@ public class InstructorDetail {
 
     public void setHobby(String hobby) {
         this.hobby = hobby;
+    }
+
+    public Instructor getInstructor() {
+        return instructor;
+    }
+
+    public void setInstructor(Instructor instructor) {
+        this.instructor = instructor;
     }
 
     @Override
