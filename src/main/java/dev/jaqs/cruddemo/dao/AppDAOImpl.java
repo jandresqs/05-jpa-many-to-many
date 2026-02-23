@@ -1,11 +1,15 @@
 package dev.jaqs.cruddemo.dao;
 
+import dev.jaqs.cruddemo.entity.Course;
 import dev.jaqs.cruddemo.entity.Instructor;
 import dev.jaqs.cruddemo.entity.InstructorDetail;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Repository
 public class AppDAOImpl implements AppDAO{
@@ -32,6 +36,11 @@ public class AppDAOImpl implements AppDAO{
     @Transactional
     public void deleteInstructorById(Long id) {
         Instructor instructor = findInstructorById(id);
+        List<Course> courses = instructor.getCourses();
+        // Break association for all courses
+        for (Course course : courses) {
+            course.setInstructor(null);
+        }
         entityManager.remove(instructor);
     }
 
@@ -50,5 +59,49 @@ public class AppDAOImpl implements AppDAO{
         // instructorDetail.setInstructor(null);
 
         entityManager.remove(instructorDetail);
+    }
+
+    @Override
+    public List<Course> findCoursesByInstructorId(Long id) {
+        TypedQuery<Course> query = entityManager.createQuery(
+                "from Course where instructor.id = :data", Course.class);
+        query.setParameter("data", id);
+        return query.getResultList();
+    }
+
+    @Override
+    public Instructor findInstructorByIdJoinFetch(Long id) {
+        TypedQuery<Instructor> query =
+                entityManager.createQuery(
+                        "select i from Instructor i"
+                        + " join fetch i.instructorDetail" +
+                        " join fetch i.courses"
+                        , Instructor.class);
+
+        return query.getSingleResult();
+    }
+
+    @Override
+    @Transactional
+    public void UpdateInstructor(Instructor instructor) {
+        entityManager.merge(instructor);
+    }
+
+    @Override
+    public Course findCourseById(Long id) {
+        return entityManager.find(Course.class, id);
+    }
+
+    @Override
+    @Transactional
+    public void UpdateCourse(Course course) {
+        entityManager.merge(course);
+    }
+
+    @Override
+    @Transactional
+    public void deleteCourseById(Long id) {
+        Course course = findCourseById(id);
+        entityManager.remove(course);
     }
 }
