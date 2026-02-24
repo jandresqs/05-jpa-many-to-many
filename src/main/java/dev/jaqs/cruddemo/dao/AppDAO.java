@@ -40,5 +40,7 @@ public interface AppDAO {
 
     void deleteCourseById(Long id);
 
+    void saveCourse(Course course);
 
+    Course findCourseAndReviewsById(Long id);
 }

@@ -5,6 +5,7 @@ import dev.jaqs.cruddemo.dao.AppDAOImpl;
 import dev.jaqs.cruddemo.entity.Course;
 import dev.jaqs.cruddemo.entity.Instructor;
 import dev.jaqs.cruddemo.entity.InstructorDetail;
+import dev.jaqs.cruddemo.entity.Review;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -22,22 +23,9 @@ public class CruddemoApplication {
 	@Bean
 	public CommandLineRunner commandLineRunner(AppDAO appDAO, AppDAOImpl appDAOImpl) {
 		return runner -> {
-
-			// Commented methods so that they can be invoked one by one
-
-			//createInstructor(appDAO);
-			//findInstructor(appDAO);
-			//deleteInstructor(appDAO);
-			//findInstructorDetail(appDAO);
-			//deleteInstructorDetail(appDAO);
-
-			//createInstructorWithCourses(appDAO);
-			//findInstructorWithCourses(appDAO);
-			//findCoursesForInstructor(appDAO);
-			//findInstructorWithCoursesJoinFetch(appDAO);
-			//updateInstructor(appDAO);
-			//updateCourse(appDAO);
-			//deleteCourse(appDAO);
+			//createCourseAndReviews(appDAO);
+			//retrieveCourseAndReviews(appDAO);
+			deleteCourseAndReviews(appDAO);
 		};
 	}
 
@@ -166,4 +154,32 @@ public class CruddemoApplication {
 		System.out.println("Done!");
 	}
 
+	public void createCourseAndReviews(AppDAO appDAO) {
+		System.out.println("Creating course");
+		Course course = new Course("Air Guitar - The Ultimate Guide");
+		System.out.println("Creating reviews");
+		Review review1 = new Review("Great course ... loved it!");
+		Review review2 = new Review("Cool course, job well done!");
+		course.addReview(review1);
+		course.addReview(review2);
+		appDAO.saveCourse(course);
+		System.out.println("Saving the course with reviews");
+		System.out.println(course);
+		System.out.println(course.getReviews());
+	}
+
+	public void retrieveCourseAndReviews(AppDAO appDAO) {
+		Course course = appDAO.findCourseAndReviewsById(10L);
+		System.out.println("Retrieving course and reviews");
+		System.out.println(course);
+		System.out.println(course.getReviews());
+	}
+
+	private void deleteCourseAndReviews(AppDAO appDAO) {
+
+		Long id= 10L;
+		System.out.println("Deleting course with id: " + id);
+		appDAO.deleteCourseById(id);
+		System.out.println("Done!");
+	}
 }

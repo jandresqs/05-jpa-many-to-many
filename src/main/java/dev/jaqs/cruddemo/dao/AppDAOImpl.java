@@ -73,11 +73,12 @@ public class AppDAOImpl implements AppDAO{
     public Instructor findInstructorByIdJoinFetch(Long id) {
         TypedQuery<Instructor> query =
                 entityManager.createQuery(
-                        "select i from Instructor i"
-                        + " join fetch i.instructorDetail" +
-                        " join fetch i.courses"
+                        "select i from Instructor i " +
+                        "join fetch i.instructorDetail " +
+                        "join fetch i.courses " +
+                                "where i.id = :data"
                         , Instructor.class);
-
+        query.setParameter("data", id);
         return query.getSingleResult();
     }
 
@@ -103,5 +104,22 @@ public class AppDAOImpl implements AppDAO{
     public void deleteCourseById(Long id) {
         Course course = findCourseById(id);
         entityManager.remove(course);
+    }
+
+    @Override
+    @Transactional
+    public void saveCourse(Course course) {
+        entityManager.persist(course);
+    }
+
+    @Override
+    public Course findCourseAndReviewsById(Long id) {
+        TypedQuery<Course> query = entityManager.createQuery(
+                "select c from Course c " +
+                "join fetch c.reviews " +
+                "where c.id = :data",
+                Course.class);
+        query.setParameter("data", id);
+        return query.getSingleResult();
     }
 }
