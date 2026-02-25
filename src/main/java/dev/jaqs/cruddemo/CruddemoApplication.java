@@ -2,10 +2,7 @@ package dev.jaqs.cruddemo;
 
 import dev.jaqs.cruddemo.dao.AppDAO;
 import dev.jaqs.cruddemo.dao.AppDAOImpl;
-import dev.jaqs.cruddemo.entity.Course;
-import dev.jaqs.cruddemo.entity.Instructor;
-import dev.jaqs.cruddemo.entity.InstructorDetail;
-import dev.jaqs.cruddemo.entity.Review;
+import dev.jaqs.cruddemo.entity.*;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -23,9 +20,13 @@ public class CruddemoApplication {
 	@Bean
 	public CommandLineRunner commandLineRunner(AppDAO appDAO, AppDAOImpl appDAOImpl) {
 		return runner -> {
-			//createCourseAndReviews(appDAO);
-			//retrieveCourseAndReviews(appDAO);
-			deleteCourseAndReviews(appDAO);
+
+			//createCourseAndStudents(appDAO);
+			//retrieveCourseAndStudents(appDAO);
+			//retrieveStudentAndCourses(appDAO);
+			//addMoreCoursesToStudent(appDAO);
+			//deleteCourse(appDAO);
+			deleteStudent(appDAO);
 		};
 	}
 
@@ -182,4 +183,59 @@ public class CruddemoApplication {
 		appDAO.deleteCourseById(id);
 		System.out.println("Done!");
 	}
+
+
+	private void createCourseAndStudents(AppDAO appDAO) {
+
+		Course course = new Course("Pacman - How to score one million points");
+
+		Student student1 = new Student("John", "Doe", "johndoe@luv2code.com");
+		Student student2 = new Student("Jane", "Doe", "janedoe@luv2code.com");
+
+		course.addStudent(student1);
+		course.addStudent(student2);
+
+		System.out.println("Saving course: " + course);
+		System.out.println("Saving associated students: " + course.getStudents());
+
+		appDAO.saveCourse(course);
+
+		System.out.println("Done!");
+	}
+
+	public void retrieveCourseAndStudents(AppDAO appDAO) {
+		Course course  =  appDAO.findCourseAndStudentsByCourseId(10L);
+		System.out.println("Retrieving course and students");
+		System.out.println(course);
+		System.out.println(course.getStudents());
+		System.out.println("Done!");
+	}
+
+	public void retrieveStudentAndCourses(AppDAO appDAO) {
+		Student student  =  appDAO.findStudentAndCoursesByStudentId(1L);
+		System.out.println("Retrieving student and courses");
+		System.out.println(student);
+		System.out.println(student.getCourses());
+		System.out.println("Done!");
+	}
+
+	public void addMoreCoursesToStudent(AppDAO appDAO) {
+		Long id = 1L;
+		Student student = appDAO.findStudentAndCoursesByStudentId(id);
+		System.out.println("Adding more courses to student: " + student);
+		Course course1 = new Course("Air Guitar - The Ultimate Guide");
+		Course course2 = new Course("Air Guitar - The Ultimate Guide 2");
+		student.addCourse(course1);
+		student.addCourse(course2);
+		appDAO.update(student);
+		System.out.println("Done!");
+	}
+
+	public void deleteStudent(AppDAO appDAO) {
+		Long id= 1L;
+		System.out.println("Deleting student with id: " + id);
+		appDAO.deleteStudentById(id);
+		System.out.println("Done!");
+	}
+
 }

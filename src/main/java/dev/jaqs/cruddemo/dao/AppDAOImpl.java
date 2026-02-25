@@ -3,6 +3,7 @@ package dev.jaqs.cruddemo.dao;
 import dev.jaqs.cruddemo.entity.Course;
 import dev.jaqs.cruddemo.entity.Instructor;
 import dev.jaqs.cruddemo.entity.InstructorDetail;
+import dev.jaqs.cruddemo.entity.Student;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -122,4 +123,47 @@ public class AppDAOImpl implements AppDAO{
         query.setParameter("data", id);
         return query.getSingleResult();
     }
+
+    @Override
+    public Course findCourseAndStudentsByCourseId(Long id) {
+        TypedQuery<Course> query = entityManager.createQuery(
+                "select c from Course c " +
+                "join fetch c.students " +
+                "where c.id = :data",
+                Course.class
+        );
+        query.setParameter("data", id);
+        return query.getSingleResult();
+    }
+
+    @Override
+    public Student findStudentAndCoursesByStudentId(Long id) {
+        TypedQuery<Student> query = entityManager.createQuery(
+                "select s from Student s " +
+                "join fetch s.courses " +
+                "where s.id = :data",
+                Student.class
+        );
+        query.setParameter("data", id);
+        return query.getSingleResult();
+    }
+
+    @Override
+    @Transactional
+    public void update(Student student) {
+        entityManager.merge(student);
+    }
+
+    @Override
+    @Transactional
+    public void deleteStudentById(Long id) {
+        Student student = entityManager.find(Student.class, id);
+        List<Course> courses = student.getCourses();
+        // break the association of all courses for the student
+        for (Course course : courses) {
+            course.getStudents().remove(student);
+        }
+        entityManager.remove(student);
+    }
+
 }

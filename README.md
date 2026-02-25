@@ -1,8 +1,8 @@
-# 🔗 One-to-Many Unidirectional Mapping with JPA/Hibernate in Spring Boot
+# 🔗 Many-to-Many Mapping with JPA/Hibernate in Spring Boot
 
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.1.5-brightgreen?style=flat&logo=spring) ![JPA](https://img.shields.io/badge/JPA-Jakarta%20Persistence-blue) ![Hibernate](https://img.shields.io/badge/Hibernate-6.2-orange) ![MySQL](https://img.shields.io/badge/MySQL-8.0-blue?logo=mysql) ![Maven](https://img.shields.io/badge/Maven-3.9-red?logo=apache-maven)
 
-This project now adds a **unidirectional one-to-many relationship** between `Course` and `Review`. A course can have many reviews, but reviews do **not** have a reference back to the course. This demonstrates how to map a one-to-many relationship where only the parent side knows about the children, using a foreign key in the child table without a bidirectional link.
+This project extends the previous mappings by adding a **many-to-many relationship** between `Course` and `Student`. A course can have many students, and a student can enroll in many courses. This is implemented using a **join table** and a **bidirectional relationship** with proper cascade and fetch strategies.
 
 ---
 
@@ -12,12 +12,12 @@ This project now adds a **unidirectional one-to-many relationship** between `Cou
 - [Project Structure](#project-structure)
 - [Database Schema](#database-schema)
 - [Key Concepts](#key-concepts)
-    - [Unidirectional @OneToMany](#unidirectional-onetomany)
-    - [@JoinColumn vs mappedBy](#joincolumn-vs-mappedby)
+    - [@ManyToMany and @JoinTable](#manytomany-and-jointable)
+    - [Owning Side vs Inverse Side](#owning-side-vs-inverse-side)
     - [Cascade Types](#cascade-types)
     - [Fetch Types: LAZY](#fetch-types-lazy)
     - [Handling LazyInitializationException](#handling-lazyinitializationexception)
-    - [Convenience Methods](#convenience-methods)
+    - [Convenience Methods for Bidirectional Sync](#convenience-methods-for-bidirectional-sync)
 - [Code Walkthrough](#code-walkthrough)
     - [Entities](#entities)
     - [DAO Layer](#dao-layer)
@@ -54,7 +54,8 @@ This project now adds a **unidirectional one-to-many relationship** between `Cou
 │       ├── Instructor.java                  # Instructor entity
 │       ├── InstructorDetail.java            # InstructorDetail entity
 │       ├── Course.java                      # Course entity
-│       └── Review.java                      # Review entity (new)
+│       ├── Review.java                      # Review entity
+│       └── Student.java                     # Student entity (new)
 └── src/main/resources/
     └── application.properties               # DB & logging config
 ```
@@ -63,13 +64,18 @@ This project now adds a **unidirectional one-to-many relationship** between `Cou
 
 ## 🗄️ Database Schema
 
-The database now includes four tables: `instructor`, `instructor_detail`, `course`, and `review`.
+The many-to-many relationship between `course` and `student` is managed through a join table `course_student`.
 
 ```mermaid
 erDiagram
     INSTRUCTOR ||--o| INSTRUCTOR_DETAIL : has
     INSTRUCTOR ||--o{ COURSE : teaches
     COURSE ||--o{ REVIEW : has
+    COURSE }o--o{ STUDENT : via
+    COURSE_STUDENT {
+        bigint course_id FK
+        bigint student_id FK
+    }
     INSTRUCTOR {
         bigint id PK
         varchar first_name
@@ -90,101 +96,136 @@ erDiagram
     REVIEW {
         bigint id PK
         varchar comment
-        bigint course_id FK   "Foreign key to course"
+        bigint course_id FK
+    }
+    STUDENT {
+        bigint id PK
+        varchar first_name
+        varchar last_name
+        varchar email
     }
 ```
 
-- **`instructor`** and **`instructor_detail`** – same as before.
-- **`course`** – contains `instructor_id` foreign key (many-to-one to instructor).
-- **`review`** – contains `course_id` foreign key (many-to-one to course). This foreign key is managed by the `Course` entity in a **unidirectional** manner, meaning the `Review` entity has no reference to its course.
+- **`course_student`** – join table with two foreign keys: `course_id` (references `course.id`) and `student_id` (references `student.id`). The composite primary key is typically both columns.
+- This table allows a many-to-many relationship without modifying the `course` or `student` tables.
 
 ---
 
 ## 🔑 Key Concepts
 
-### 🚀 Unidirectional @OneToMany
+### 🧩 @ManyToMany and @JoinTable
 
-In a unidirectional one-to-many mapping, only the **parent** entity (`Course`) has a reference to the collection of children (`Review`). The child entity has **no reference back** to the parent.
+The `@ManyToMany` annotation is used to define a many-to-many association. Because a relational database cannot directly represent a many-to-many relationship, we use a **join table**.
 
+#### On the Owning Side (`Course`)
 ```java
-@OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-@JoinColumn(name = "course_id")
-private List<Review> reviews;
+@ManyToMany(fetch = FetchType.LAZY,
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE,
+                       CascadeType.REFRESH, CascadeType.DETACH})
+@JoinTable(name = "course_student",
+           joinColumns = @JoinColumn(name = "course_id"),
+           inverseJoinColumns = @JoinColumn(name = "student_id"))
+private List<Student> students;
 ```
 
-- **`@OneToMany`** – indicates a one-to-many relationship.
-- **`fetch = FetchType.LAZY`** – the collection is loaded on demand (default for `@OneToMany`).
-- **`cascade = CascadeType.ALL`** – all operations (persist, merge, remove, refresh, detach) on a `Course` are cascaded to its `Review` entities. This means if you save a course, its reviews are automatically saved; if you delete a course, all its reviews are deleted.
-- **`@JoinColumn(name = "course_id")`** – tells Hibernate to use a foreign key column named `course_id` in the `review` table to link back to the `course`. This is the **owning side** of the relationship (even though the child has no reference, the foreign key is in the child table).
+- **`@JoinTable`** specifies the join table details:
+    - `name` – the name of the join table (`course_student`).
+    - `joinColumns` – the foreign key column(s) referencing the owning entity (`course_id`).
+    - `inverseJoinColumns` – the foreign key column(s) referencing the inverse entity (`student_id`).
 
-### ⚖️ @JoinColumn vs mappedBy
+#### On the Inverse Side (`Student`)
+```java
+@ManyToMany(fetch = FetchType.LAZY,
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE,
+                       CascadeType.REFRESH, CascadeType.DETACH},
+            mappedBy = "students")
+private List<Course> courses;
+```
 
-| Approach                | Description                                                                 | Use Case                                      |
-|-------------------------|-----------------------------------------------------------------------------|-----------------------------------------------|
-| **`@JoinColumn`**       | Specifies the foreign key column in the child table. The parent owns the relationship via the FK. | Unidirectional one-to-many (parent knows children). |
-| **`mappedBy`**          | Used on the inverse side of a bidirectional relationship. The other side owns the FK.           | Bidirectional one-to-many (both sides know each other). |
+- **`mappedBy = "students"`** indicates that the `students` field in the `Course` entity owns the relationship. The inverse side does **not** manage the join table; it's just a mirror.
 
-In this project, we use **`@JoinColumn`** on the `@OneToMany` in `Course` because we want a unidirectional relationship: courses know their reviews, but reviews do not know their course.
+### 🎯 Owning Side vs Inverse Side
+
+| Side        | Entity    | Role                                    | Annotation              |
+|-------------|-----------|-----------------------------------------|-------------------------|
+| **Owning**  | `Course`  | Manages the join table relationship.    | `@JoinTable`            |
+| **Inverse** | `Student` | Mirrors the owning side using `mappedBy`. | `mappedBy = "students"` |
+
+The owning side is responsible for persisting/updating the relationship in the join table. Changes to the collection on the owning side (adding/removing students) will be reflected in the database.
 
 ### 💥 Cascade Types
 
-We use **`CascadeType.ALL`** for the `reviews` collection:
+We carefully selected cascade types for both sides:
 
 ```java
-@OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
+cascade = {CascadeType.PERSIST, CascadeType.MERGE,
+           CascadeType.REFRESH, CascadeType.DETACH}
 ```
 
-This means any JPA operation performed on a `Course` will be cascaded to its `Review` entities:
-
-- **`PERSIST`** – when saving a course, its reviews are also saved.
-- **`MERGE`** – when updating a course, its reviews are updated.
-- **`REMOVE`** – when deleting a course, all its reviews are deleted.
-- **`REFRESH`** – when refreshing a course, its reviews are refreshed.
-- **`DETACH`** – when detaching a course, its reviews are detached.
-
-This is appropriate because reviews are tightly coupled to a course and should not exist independently.
+- **`PERSIST`** – when saving a course, also save any new students added to its collection.
+- **`MERGE`** – when updating a course, merge changes to its students.
+- **`REFRESH`** – refresh students when refreshing a course.
+- **`DETACH`** – detach students when detaching a course.
+- **`REMOVE`** is **excluded** because we do not want to delete a student when a course is deleted, nor delete a course when a student is deleted. The relationship should be independent.
 
 ### ⚡ Fetch Types: LAZY
 
-The default fetch type for `@OneToMany` is **`LAZY`**. This means the collection of reviews is not loaded immediately when the course is retrieved. Instead, it is loaded only when the `getReviews()` method is called **within an active persistence context** (i.e., inside a transaction).
+The default fetch type for `@ManyToMany` is `LAZY`. This means the collection of students (or courses) is loaded only when accessed, saving memory and improving performance.
 
 ```java
-@OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
+@ManyToMany(fetch = FetchType.LAZY, ...)
 ```
+
+However, accessing a lazy collection outside a persistence context (after the transaction ends) leads to `LazyInitializationException`. We address this with dedicated query methods using `JOIN FETCH`.
 
 ### 🚫 Handling LazyInitializationException
 
-Accessing a lazy collection outside a transaction throws `LazyInitializationException`. To safely retrieve a course with its reviews, we provide a dedicated DAO method that uses **`JOIN FETCH`**:
+We provide two DAO methods that use **`JOIN FETCH`** to load the associated collections eagerly:
 
 ```java
-@Override
-public Course findCourseAndReviewsById(Long id) {
+// Load a course with its students
+public Course findCourseAndStudentsByCourseId(Long id) {
     TypedQuery<Course> query = entityManager.createQuery(
-            "select c from Course c " +
-            "join fetch c.reviews " +
-            "where c.id = :data", Course.class);
+            "select c from Course c join fetch c.students where c.id = :data",
+            Course.class);
+    query.setParameter("data", id);
+    return query.getSingleResult();
+}
+
+// Load a student with its courses
+public Student findStudentAndCoursesByStudentId(Long id) {
+    TypedQuery<Student> query = entityManager.createQuery(
+            "select s from Student s join fetch s.courses where s.id = :data",
+            Student.class);
     query.setParameter("data", id);
     return query.getSingleResult();
 }
 ```
 
-- **`join fetch`** instructs Hibernate to perform an SQL join and load the reviews immediately, populating the collection. This way, the reviews are available even after the transaction ends.
+`JOIN FETCH` forces Hibernate to retrieve the associated entities in the same SQL query (using an outer join), so they are available even after the transaction commits.
 
-### 🤝 Convenience Methods
+### 🤝 Convenience Methods for Bidirectional Sync
 
-To easily add reviews to a course, we provide an `addReview` method in the `Course` entity:
+To keep both sides of the relationship consistent, we add convenience methods:
 
+#### In `Course.java`
 ```java
-public void addReview(Review review) {
-    if (reviews == null) {
-        reviews = new ArrayList<>();
-    }
-    reviews.add(review);
-    // No need to set the course on review because this is unidirectional
+public void addStudent(Student student) {
+    if (students == null) students = new ArrayList<>();
+    students.add(student);
 }
 ```
 
-Because the relationship is unidirectional, we **do not** set any reference on the `Review` side. The foreign key will be managed by Hibernate based on the `@JoinColumn` annotation.
+#### In `Student.java`
+```java
+public void addCourse(Course course) {
+    if (courses == null) courses = new ArrayList<>();
+    courses.add(course);
+    course.addStudent(this);   // synchronize the other side
+}
+```
+
+The `addCourse` method in `Student` not only adds the course to the student's list but also adds the student to the course's list. This ensures the in‑memory representation stays in sync and avoids issues when persisting.
 
 ---
 
@@ -192,7 +233,7 @@ Because the relationship is unidirectional, we **do not** set any reference on t
 
 ### 1️⃣ Entities
 
-#### `Course.java` (with reviews)
+#### `Course.java` (Owning Side)
 ```java
 @Entity
 @Table(name = "course")
@@ -202,36 +243,57 @@ public class Course {
     private Long id;
     private String title;
 
-    @ManyToOne(cascade = {CascadeType.PERSIST, CascadeType.MERGE,
-                          CascadeType.REFRESH, CascadeType.DETACH})
-    @JoinColumn(name = "instructor_id")
+    @ManyToOne(...) // instructor relationship (existing)
     private Instructor instructor;
 
-    @OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    @JoinColumn(name = "course_id")
+    @OneToMany(...) // reviews relationship (existing)
     private List<Review> reviews;
 
-    // constructors, getters, setters, toString()
+    @ManyToMany(fetch = FetchType.LAZY,
+                cascade = {CascadeType.PERSIST, CascadeType.MERGE,
+                           CascadeType.REFRESH, CascadeType.DETACH})
+    @JoinTable(name = "course_student",
+               joinColumns = @JoinColumn(name = "course_id"),
+               inverseJoinColumns = @JoinColumn(name = "student_id"))
+    private List<Student> students;
 
-    public void addReview(Review review) {
-        if (reviews == null) reviews = new ArrayList<>();
-        reviews.add(review);
+    // constructors, getters, setters
+
+    public void addStudent(Student student) {
+        if (students == null) students = new ArrayList<>();
+        students.add(student);
     }
 }
 ```
 
-#### `Review.java`
+#### `Student.java` (Inverse Side)
 ```java
 @Entity
-@Table(name = "review")
-public class Review {
+@Table(name = "student")
+public class Student {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    private String comment;
 
-    // constructors, getters, setters, toString()
-    // No reference to Course – this is unidirectional
+    @Column(name = "first_name")
+    private String firstName;
+    @Column(name = "last_name")
+    private String lastName;
+    private String email;
+
+    @ManyToMany(fetch = FetchType.LAZY,
+                cascade = {CascadeType.PERSIST, CascadeType.MERGE,
+                           CascadeType.REFRESH, CascadeType.DETACH},
+                mappedBy = "students")
+    private List<Course> courses;
+
+    // constructors, getters, setters
+
+    public void addCourse(Course course) {
+        if (courses == null) courses = new ArrayList<>();
+        courses.add(course);
+        course.addStudent(this);   // synchronize both sides
+    }
 }
 ```
 
@@ -241,66 +303,123 @@ public class Review {
 ```java
 public interface AppDAO {
     // ... existing methods ...
-    void saveCourse(Course course);
-    Course findCourseAndReviewsById(Long id);
+    Course findCourseAndStudentsByCourseId(Long id);
+    Student findStudentAndCoursesByStudentId(Long id);
+    void update(Student student);
+    void deleteStudentById(Long id);
 }
 ```
 
 #### `AppDAOImpl.java` – Implementations
 ```java
 @Override
-@Transactional
-public void saveCourse(Course course) {
-    entityManager.persist(course);
-}
-
-@Override
-public Course findCourseAndReviewsById(Long id) {
+public Course findCourseAndStudentsByCourseId(Long id) {
     TypedQuery<Course> query = entityManager.createQuery(
-            "select c from Course c join fetch c.reviews where c.id = :data",
+            "select c from Course c join fetch c.students where c.id = :data",
             Course.class);
     query.setParameter("data", id);
     return query.getSingleResult();
 }
+
+@Override
+public Student findStudentAndCoursesByStudentId(Long id) {
+    TypedQuery<Student> query = entityManager.createQuery(
+            "select s from Student s join fetch s.courses where s.id = :data",
+            Student.class);
+    query.setParameter("data", id);
+    return query.getSingleResult();
+}
+
+@Override
+@Transactional
+public void update(Student student) {
+    entityManager.merge(student);
+}
+
+@Override
+@Transactional
+public void deleteStudentById(Long id) {
+    Student student = entityManager.find(Student.class, id);
+    List<Course> courses = student.getCourses();
+
+    // Break the association on the other side before deletion
+    for (Course course : courses) {
+        course.getStudents().remove(student);
+    }
+
+    entityManager.remove(student);
+}
 ```
+
+- **`update`** – used to persist changes after adding new courses to a student.
+- **`deleteStudentById`** – before removing a student, we iterate through its courses and remove the student from each course's students collection. This breaks the link in the join table and avoids foreign key constraint violations.
 
 ### 3️⃣ Application Runner
 
-New demo methods in `CruddemoApplication`:
+`CruddemoApplication` contains several demo methods for the many-to-many relationship:
 
-#### `createCourseAndReviews`
+#### `createCourseAndStudents`
 ```java
-private void createCourseAndReviews(AppDAO appDAO) {
-    System.out.println("Creating course");
-    Course course = new Course("Air Guitar - The Ultimate Guide");
-    System.out.println("Creating reviews");
-    Review review1 = new Review("Great course ... loved it!");
-    Review review2 = new Review("Cool course, job well done!");
-    course.addReview(review1);
-    course.addReview(review2);
-    appDAO.saveCourse(course);
-    System.out.println("Saving the course with reviews");
-    System.out.println(course);
-    System.out.println(course.getReviews());
+private void createCourseAndStudents(AppDAO appDAO) {
+    Course course = new Course("Pacman - How to score one million points");
+    Student student1 = new Student("John", "Doe", "johndoe@luv2code.com");
+    Student student2 = new Student("Jane", "Doe", "janedoe@luv2code.com");
+
+    course.addStudent(student1);   // add students to course
+    course.addStudent(student2);
+
+    System.out.println("Saving course: " + course);
+    System.out.println("Saving associated students: " + course.getStudents());
+
+    appDAO.saveCourse(course);     // cascade saves students as well
+
+    System.out.println("Done!");
 }
 ```
 
-#### `retrieveCourseAndReviews`
+#### `retrieveCourseAndStudents`
 ```java
-private void retrieveCourseAndReviews(AppDAO appDAO) {
-    Course course = appDAO.findCourseAndReviewsById(10L);
-    System.out.println("Retrieving course and reviews");
+public void retrieveCourseAndStudents(AppDAO appDAO) {
+    Course course = appDAO.findCourseAndStudentsByCourseId(10L);
+    System.out.println("Retrieving course and students");
     System.out.println(course);
-    System.out.println(course.getReviews());
+    System.out.println(course.getStudents()); // loaded via JOIN FETCH
+    System.out.println("Done!");
 }
 ```
 
-#### `deleteCourseAndReviews`
+#### `retrieveStudentAndCourses`
 ```java
-private void deleteCourseAndReviews(AppDAO appDAO) {
-    Long id = 10L;
-    System.out.println("Deleting course with id: " + id);
-    appDAO.deleteCourseById(id);
+public void retrieveStudentAndCourses(AppDAO appDAO) {
+    Student student = appDAO.findStudentAndCoursesByStudentId(1L);
+    System.out.println("Retrieving student and courses");
+    System.out.println(student);
+    System.out.println(student.getCourses()); // loaded via JOIN FETCH
+    System.out.println("Done!");
+}
+```
+
+#### `addMoreCoursesToStudent`
+```java
+public void addMoreCoursesToStudent(AppDAO appDAO) {
+    Long id = 1L;
+    Student student = appDAO.findStudentAndCoursesByStudentId(id);
+    System.out.println("Adding more courses to student: " + student);
+    Course course1 = new Course("Air Guitar - The Ultimate Guide");
+    Course course2 = new Course("Air Guitar - The Ultimate Guide 2");
+    student.addCourse(course1);   // convenience method syncs both sides
+    student.addCourse(course2);
+    appDAO.update(student);        // merge the student (cascade saves courses)
+    System.out.println("Done!");
+}
+```
+
+#### `deleteStudent`
+```java
+public void deleteStudent(AppDAO appDAO) {
+    Long id = 1L;
+    System.out.println("Deleting student with id: " + id);
+    appDAO.deleteStudentById(id);
     System.out.println("Done!");
 }
 ```
@@ -319,30 +438,36 @@ private void deleteCourseAndReviews(AppDAO appDAO) {
 
 1. **Create the database** in MySQL:
    ```sql
-   CREATE DATABASE hb-01-one-to-one-uni;
+   CREATE DATABASE hb-05-many-to-many;
    ```
-2. **Update database credentials** in `application.properties` if needed.
+2. **Update database credentials** in `application.properties`:
+   ```properties
+   spring.datasource.url=jdbc:mysql://localhost:3306/hb-05-many-to-many
+   spring.datasource.username=springstudent
+   spring.datasource.password=springstudent
+   ```
 3. **Build and run**:
    ```bash
    mvn clean install
    mvn spring-boot:run
    ```
 4. **Uncomment the desired method** in `commandLineRunner` to test:
-    - `createCourseAndReviews` – creates a course with two reviews.
-    - `retrieveCourseAndReviews` – fetches a course and its reviews using `JOIN FETCH`.
-    - `deleteCourseAndReviews` – deletes a course (cascade deletes its reviews).
+    - `createCourseAndStudents` – creates a course with two students.
+    - `retrieveCourseAndStudents` – fetches a course with its students using `JOIN FETCH`.
+    - `retrieveStudentAndCourses` – fetches a student with their courses using `JOIN FETCH`.
+    - `addMoreCoursesToStudent` – adds two new courses to an existing student.
+    - `deleteStudent` – deletes a student after breaking associations.
 
 ### Sample Console Output (Create)
 
 ```
-Creating course
-Creating reviews
-Saving the course with reviews
-Course{id=10, title='Air Guitar - The Ultimate Guide'}
-[Review{id=11, comment='Great course ... loved it!'}, Review{id=12, comment='Cool course, job well done!'}]
+Saving course: Course{id=null, title='Pacman - How to score one million points'}
+Saving associated students: [Student{id=null, firstName='John', lastName='Doe', email='johndoe@luv2code.com'}, Student{id=null, firstName='Jane', lastName='Doe', email='janedoe@luv2code.com'}]
+Hibernate: insert into student (email, first_name, last_name) values (?, ?, ?)
+Hibernate: insert into student (email, first_name, last_name) values (?, ?, ?)
 Hibernate: insert into course (title, instructor_id) values (?, ?)
-Hibernate: insert into review (comment, course_id) values (?, ?)
-Hibernate: insert into review (comment, course_id) values (?, ?)
+Hibernate: insert into course_student (course_id, student_id) values (?, ?)
+Hibernate: insert into course_student (course_id, student_id) values (?, ?)
 Done!
 ```
 
@@ -350,13 +475,14 @@ Done!
 
 ## ✅ Conclusion
 
-This project now demonstrates a **unidirectional one-to-many mapping** between `Course` and `Review`. Key takeaways:
+This project now demonstrates a complete **many-to-many bidirectional mapping** between `Course` and `Student`. Key takeaways:
 
-- Use `@OneToMany` with `@JoinColumn` to define a unidirectional relationship where the parent holds a collection of children and the foreign key is in the child table.
-- Choose **cascade types** carefully; `CascadeType.ALL` is appropriate when children are tightly coupled to the parent.
-- Prefer **LAZY fetching** for collections, but use **`JOIN FETCH`** in queries to load them eagerly when needed.
-- Convenience methods like `addReview` simplify adding children while maintaining code clarity.
-- Unidirectional relationships are simpler but may require explicit fetching strategies to avoid `LazyInitializationException`.
+- Use `@ManyToMany` with `@JoinTable` to define the relationship and specify the join table columns.
+- Designate an **owning side** (typically the entity that you will modify more often) and use `mappedBy` on the inverse side.
+- Choose **cascade types** carefully; exclude `REMOVE` to avoid unintended deletions.
+- Prefer **LAZY fetching** for collections to optimize performance, but use **`JOIN FETCH`** in queries when you need to load associated data eagerly.
+- Implement **convenience methods** to keep both sides of a bidirectional relationship in sync.
+- When deleting an entity in a many-to-many relationship, **break the associations** on the other side first to maintain referential integrity.
 
 Feel free to uncomment the demo methods in `CommandLineRunner` to explore each scenario. Extend the project by adding more complex queries, services, or a web layer.
 
